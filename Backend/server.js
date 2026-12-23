@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import userRoutes from './routes/userRouter.js';
 import uploadRoutes from './routes/uploadRouter.js';     // check this file name exists
 import path from "node:path";
+import { UPLOAD_ROOT } from './middleware/upload.js';
 
 dotenv.config();
 const app = express();
@@ -29,19 +30,19 @@ app.get("/", (req, res) => {
 
 // Serve uploaded pictures (REQUIRED, so the app can show images)
 app.use(
-  "/uploads",
-  express.static(path.resolve(process.cwd(), "uploads"), {
-    maxAge: "7d",
-    setHeaders: (res) => {
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    },
-  })
+    "/uploads",
+    express.static(UPLOAD_ROOT, {
+        maxAge: "7d",
+        setHeaders: (res) => {
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        },
+    })
 );
 
 // API END POINTS
-app.use("/api/auth", userRoutes);                 // NEW
-app.use("/api/uploads", uploadRoutes);
+app.use("/api/auth", userRoutes);
+app.use("/api/catalog", uploadRoutes);
 
 // Start server after MongoDB connects
 const startServer = async () => {

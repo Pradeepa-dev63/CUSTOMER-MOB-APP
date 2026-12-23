@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
   Platform,
   Pressable,
@@ -16,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import BottomTabBar, { TABS } from '../components/BottomTabBar';
+import { fetchHome, imageUrl } from '../services/catalog';
 
 const GREEN = '#1F8F3A';
 const LOGO = require('../../All_img/logo_1.png');
@@ -25,36 +28,63 @@ const SIDE = 16;
 // ===========================================================================
 // HOME TAB: header, search, banners, categories, popular products
 // ===========================================================================
-// Later all of this data will come from the backend
-const banners = [
-  { id: 'b1', kicker: 'FRESH & SAVE', title: 'GROCERIES &\nDRINKS', off: '50% off', emoji: '🍊🥤', colors: ['#EAF7DF', '#C9E9B0'] },
-  { id: 'b2', kicker: 'FARM FRESH', title: 'FRUITS &\nVEGETABLES', off: '30% off', emoji: '🍎🥦', colors: ['#FFF3D6', '#F6DE9C'] },
-  { id: 'b3', kicker: 'DAILY NEEDS', title: 'MILK, BREAD\n& MORE', off: '20% off', emoji: '🥛🍞', colors: ['#E3F1FB', '#BFDDF3'] },
-];
+// Shows the picture uploaded by the admin.
+// If there is no picture, or it fails to load, it shows the emoji instead.
+let shownImageAlert = false;
 
-const categories = [
-  { id: 'veg', name: 'Vegetables', emoji: '🥦', bg: '#E8F6E3' },
-  { id: 'fruits', name: 'Fruits', emoji: '🍎', bg: '#E8F6E3' },
-  { id: 'groceries', name: 'Groceries', emoji: '🍚', bg: '#E8F6E3' },
-  { id: 'dairy', name: 'Dairy', emoji: '🥛', bg: '#E8F6E3' },
-  { id: 'snacks', name: 'Snacks', emoji: '🥜', bg: '#E8F6E3' },
-  { id: 'desserts', name: 'Desserts', emoji: '🍰', bg: '#E8F6E3' },
-];
+function Picture({ path, emoji, imageStyle, emojiStyle }) {
+  const [failed, setFailed] = useState(false);
+  const uri = imageUrl(path);
 
-const popularProducts = [
-  { id: 'p1', name: 'Fresh Apple', unit: '1 kg', emoji: '🍎', price: 120, off: 20 },
-  { id: 'p2', name: 'Broccoli', unit: '500 g', emoji: '🥦', price: 60, off: 15 },
-  { id: 'p3', name: 'Carrot', unit: '1 kg', emoji: '🥕', price: 45, off: 25 },
-  { id: 'p4', name: 'Banana', unit: '1 dozen', emoji: '🍌', price: 55, off: 10 },
-  { id: 'p5', name: 'Tomato', unit: '1 kg', emoji: '🍅', price: 40, off: 12 },
-];
-
-const mrpOf = product => Math.round(product.price / (1 - product.off / 100));
+  if (uri && !failed) {
+    return (
+      <Image
+        source={{ uri }}
+        style={imageStyle}
+        resizeMode="cover"
+        onError={e => {
+          const reason = e.nativeEvent?.error || 'unknown';
+          console.log('IMAGE FAILED:', uri, reason);
+          setFailed(true);
+          // TEMPORARY: shows why the picture failed (remove after fixing)
+          if (!shownImageAlert) {
+            shownImageAlert = true;
+            Alert.alert('Picture failed to load', `${uri}\n\n${reason}`);
+          }
+        }}
+      />
+    );
+  }
+  return <Text style={emojiStyle}>{emoji || '🛒'}</Text>;
+}
 
 function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
   const { width } = useWindowDimensions();
   const bannerWidth = width - SIDE * 2;
   const categoryWidth = (width - SIDE * 2 - 12 * 2) / 3;
+
+  const [data, setData] = useState({ banners: [], categories: [], products: [] });
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const { banners, categories, products } = data;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setData(await fetchHome());
+      setLoaded(true);
+    } catch (e) {
+      setError(e.message || 'Could not connect to the server');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const [search, setSearch] = useState('');
   const [bannerIndex, setBannerIndex] = useState(0);
@@ -63,6 +93,7 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
 
   // Slide the banner every 4 seconds
   useEffect(() => {
+    if (banners.length < 2) return undefined;
     const timer = setInterval(() => {
       const next = (indexRef.current + 1) % banners.length;
       indexRef.current = next;
@@ -70,12 +101,30 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
       bannerRef.current?.scrollToIndex({ index: next, animated: true });
     }, 4000);
     return () => clearInterval(timer);
-  }, []);
+  }, [banners.length]);
 
   function handleBannerScrollEnd(event) {
     const index = Math.round(event.nativeEvent.contentOffset.x / bannerWidth);
     indexRef.current = index;
     setBannerIndex(index);
+  }
+
+  if (!loaded) {
+    return (
+      <View style={[homeStyles.screen, homeStyles.center]}>
+        <StatusBar style="dark" />
+        {loading ? (
+          <ActivityIndicator size="large" color={GREEN} />
+        ) : (
+          <>
+            <Text style={homeStyles.errorText}>{error}</Text>
+            <Pressable style={homeStyles.retryButton} onPress={load}>
+              <Text style={homeStyles.retryText}>Try again</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    );
   }
 
   return (
@@ -140,7 +189,7 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
           getItemLayout={(_, index) => ({ length: bannerWidth, offset: bannerWidth * index, index })}
           renderItem={({ item }) => (
             <LinearGradient
-              colors={item.colors}
+              colors={item.colors?.length === 2 ? item.colors : ['#EAF7DF', '#C9E9B0']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={[homeStyles.banner, { width: bannerWidth }]}
@@ -152,11 +201,16 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
                   Up to <Text style={homeStyles.bannerOfferBig}>{item.off}</Text>
                 </Text>
                 <Pressable style={homeStyles.bannerButton}>
-                  <Text style={homeStyles.bannerButtonText}>Shop Now !</Text>
+                  <Text style={homeStyles.bannerButtonText}> Shop Now !</Text>
                   <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
                 </Pressable>
               </View>
-              <Text style={homeStyles.bannerEmoji}>{item.emoji}</Text>
+              <Picture
+                path={item.image}
+                emoji={item.emoji}
+                imageStyle={homeStyles.bannerImage}
+                emojiStyle={homeStyles.bannerEmoji}
+              />
             </LinearGradient>
           )}
         />
@@ -179,7 +233,12 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
           {categories.map(item => (
             <Pressable key={item.id} style={{ width: categoryWidth }}>
               <View style={[homeStyles.categoryCard, { backgroundColor: item.bg, height: categoryWidth }]}>
-                <Text style={homeStyles.categoryEmoji}>{item.emoji}</Text>
+                <Picture
+                  path={item.image}
+                  emoji={item.emoji}
+                  imageStyle={homeStyles.categoryImage}
+                  emojiStyle={homeStyles.categoryEmoji}
+                />
               </View>
               <Text style={homeStyles.categoryLabel}>{item.name}</Text>
             </Pressable>
@@ -195,7 +254,7 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
         </View>
 
         <FlatList
-          data={popularProducts}
+          data={products}
           horizontal
           showsHorizontalScrollIndicator={false}
           keyExtractor={item => item.id}
@@ -203,18 +262,25 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
           contentContainerStyle={homeStyles.productListContent}
           renderItem={({ item }) => (
             <View style={homeStyles.productCard}>
-              <View style={homeStyles.offBadge}>
-                <Text style={homeStyles.offBadgeText}>{item.off}% OFF</Text>
-              </View>
+              {item.off > 0 ? (
+                <View style={homeStyles.offBadge}>
+                  <Text style={homeStyles.offBadgeText}>{item.off}% OFF</Text>
+                </View>
+              ) : null}
               <View style={homeStyles.productImage}>
-                <Text style={homeStyles.productEmoji}>{item.emoji}</Text>
+                <Picture
+                  path={item.image}
+                  emoji={item.emoji}
+                  imageStyle={homeStyles.productPic}
+                  emojiStyle={homeStyles.productEmoji}
+                />
               </View>
               <Text style={homeStyles.productName} numberOfLines={1}>{item.name}</Text>
               <Text style={homeStyles.productUnit}>{item.unit}</Text>
               <View style={homeStyles.productBottom}>
                 <View>
                   <Text style={homeStyles.productPrice}>₹{item.price}</Text>
-                  <Text style={homeStyles.productMrp}>₹{mrpOf(item)}</Text>
+                  {item.off > 0 ? <Text style={homeStyles.productMrp}>₹{item.mrp}</Text> : null}
                 </View>
                 <Pressable style={homeStyles.addButton} onPress={() => onAddToCart?.(item)}>
                   <Ionicons name="add" size={22} color="#FFFFFF" />
@@ -254,7 +320,12 @@ function CartView({ cart, onChangeQty }) {
         ListEmptyComponent={<Text style={styles.cartEmpty}>Your cart is empty.</Text>}
         renderItem={({ item }) => (
           <View style={styles.cartRow}>
-            <Text style={styles.cartEmoji}>{item.emoji}</Text>
+            <Picture
+              path={item.image}
+              emoji={item.emoji}
+              imageStyle={styles.cartImage}
+              emojiStyle={styles.cartEmoji}
+            />
             <View style={{ flex: 1 }}>
               <Text style={styles.cartName}>{item.name}</Text>
               <Text style={styles.cartUnit}>₹{item.price} × {item.qty}</Text>
@@ -293,7 +364,10 @@ export default function HomeScreen({ user, onLogout }) {
       if (existing) {
         return items.map(item => (item.id === product.id ? { ...item, qty: item.qty + 1 } : item));
       }
-      return [...items, { id: product.id, name: product.name, emoji: product.emoji, price: product.price, qty: 1 }];
+      return [
+        ...items,
+        { id: product.id, name: product.name, emoji: product.emoji, image: product.image, price: product.price, qty: 1 },
+      ];
     });
   }
 
@@ -381,7 +455,7 @@ const homeStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: 50,
-    marginTop: 5,
+    marginTop: -4,
     marginHorizontal: SIDE,
     paddingLeft: 16,
     paddingRight: 5,
@@ -426,6 +500,12 @@ const homeStyles = StyleSheet.create({
   },
   bannerButtonText: { marginRight: 6, color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   bannerEmoji: { fontSize: 54, marginLeft: 6 },
+  bannerImage: { width: 110, height: 110, borderRadius: 14, marginLeft: 6 },
+  center: { alignItems: 'center', justifyContent: 'center', padding: 24 },
+  errorText: { fontSize: 15, color: '#5B6B60', textAlign: 'center', marginBottom: 14 },
+  retryButton: { backgroundColor: GREEN, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 12 },
+  retryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  productPic: { width: '100%', height: '100%' },
 
   dots: { flexDirection: 'row', justifyContent: 'center', marginTop: 10 },
   dot: { width: 7, height: 7, borderRadius: 4, marginHorizontal: 3, backgroundColor: '#CFE0D3' },
@@ -449,7 +529,8 @@ const homeStyles = StyleSheet.create({
     marginTop: 14,
     paddingHorizontal: SIDE,
   },
-  categoryCard: { borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  categoryCard: { borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  categoryImage: { width: '100%', height: '100%' },
   categoryEmoji: { fontSize: 46 },
   categoryLabel: { marginTop: 6, textAlign: 'center', fontSize: 14, fontWeight: '600', color: '#1F3D2B' },
 
@@ -481,6 +562,7 @@ const homeStyles = StyleSheet.create({
     backgroundColor: '#F1F8EE',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   productEmoji: { fontSize: 50 },
   productName: { marginTop: 8, fontSize: 14, fontWeight: '700', color: '#1F3D2B' },
@@ -532,6 +614,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F4F9F2',
   },
   cartEmoji: { fontSize: 34, marginRight: 12 },
+  cartImage: { width: 44, height: 44, borderRadius: 10, marginRight: 12 },
   cartName: { fontSize: 16, fontWeight: '700', color: '#1F3D2B' },
   cartUnit: { marginTop: 2, fontSize: 13, color: '#7E8F84' },
   qtyButton: {

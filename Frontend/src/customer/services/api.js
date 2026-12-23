@@ -22,8 +22,9 @@ async function request(path, body) {
       credentials: 'include',
       body: JSON.stringify(body),
     });
-  } catch {
-    throw new Error('Cannot reach the server. Check your internet and API_URL.');
+   } catch (e) {
+    console.log('Request failed:', `${AUTH_BASE}${path}`, e);
+    throw new Error(`Cannot reach the server (${e.message}) at ${AUTH_BASE}${path}`);
   }
 
   let data = {};

@@ -65,7 +65,7 @@ export default function SignInScreen({ onSignedIn, onGoSignUp }) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.title}>Log in to your account </Text>
+       <Text style={styles.title}>Customer Sign In</Text>
         <Text style={styles.subtitle}>Continue shopping from your local stores..</Text>
 
         {useEmail ? (

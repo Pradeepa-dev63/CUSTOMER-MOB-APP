@@ -6,84 +6,77 @@ import SignUpScreen from './screens/SignUpScreen';
 import SignInScreen from './screens/SignInScreen';
 import SuccessScreen from './screens/SuccessScreen';
 import HomeScreen from './screens/HomeScreen';
-import { getToken, setToken } from "./services/api";
+import { setToken } from './services/api';
 import {
   clearSession,
   hasAccount,
-  isExpired,
-  loadSession,
   markHasAccount,
-  saveSession,
-  touchSession,
+  shouldShowLanding,
+  touchLastOpen,
 } from './services/session';
 
 export default function CustomerApp() {
   const [screen, setScreen] = useState('loading');
   const [user, setUser] = useState(null);
+  const [accountExists, setAccountExists] = useState(false);
 
   async function logout() {
-    await clearSession();
     setToken(null);
     setUser(null);
     setScreen('signin');
   }
 
-  // After SIGN UP: the account exists, but nothing is saved as "signed in".
-  // So a reload shows Sign In.
+  // After SIGN UP or SIGN IN the phone remembers that an account exists
   async function handleSignedUp(newUser) {
     setUser(newUser || null);
-    await clearSession();
     await markHasAccount();
+    setAccountExists(true);
     setScreen('success-signup');
   }
 
-  // After SIGN IN: save the login, so a reload stays on Home.
   async function handleSignedIn(signedInUser) {
     setUser(signedInUser || null);
-    await saveSession({ token: getToken(), user: signedInUser });
     await markHasAccount();
+    setAccountExists(true);
     setScreen('success-signin');
   }
 
-  // On start or reload
+  // On every start or reload (the app is never signed in automatically):
+  //   not used for 24 hours (or first time) -> landing screen
+  //   used within 24 hours                  -> Sign In (or Sign Up if no account yet)
   useEffect(() => {
     (async () => {
-      const session = await loadSession();
+      await clearSession(); // wipe any login saved by older versions
+      setToken(null);
 
-      if (session && !isExpired(session)) {
-        setToken(session.token);
-        setUser(session.user);
-        setScreen('home'); // signed in: reload stays on Home
-      } else if (session || (await hasAccount())) {
-        await clearSession(); // expired, logged out, or just signed up
-        setToken(null);
-        setScreen('signin');
+      const account = await hasAccount();
+      setAccountExists(account);
+
+      if (await shouldShowLanding()) {
+        setScreen('landing');
       } else {
-        setScreen('landing'); // brand-new visitor
+        setScreen(account ? 'signin' : 'signup');
       }
+
+      await touchLastOpen();
     })();
   }, []);
 
-  // While on Home: keep the sign-in alive, and check when the app comes back
+  // Keep the "last used" time fresh while the app is open and when it is closed
   useEffect(() => {
-    if (screen !== 'home') return undefined;
-
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active') touchSession();
-    }, 30 * 1000);
+      if (AppState.currentState === 'active') touchLastOpen();
+    }, 60 * 1000);
 
-    const subscription = AppState.addEventListener('change', async state => {
-      if (state !== 'active') return;
-      const session = await loadSession();
-      if (session && isExpired(session)) logout();
-      else if (session) touchSession();
+    const subscription = AppState.addEventListener('change', () => {
+      touchLastOpen(); // when the app goes to the background and when it comes back
     });
 
     return () => {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [screen]);
+  }, []);
 
   if (screen === 'loading') {
     return (
@@ -93,8 +86,9 @@ export default function CustomerApp() {
     );
   }
 
+  // After the landing screen: new phone -> onboarding and sign up, returning user -> sign in
   if (screen === 'landing') {
-    return <LandScreen onFinish={() => setScreen('onboarding')} />;
+    return <LandScreen onFinish={() => setScreen(accountExists ? 'signin' : 'onboarding')} />;
   }
 
   if (screen === 'onboarding') {
