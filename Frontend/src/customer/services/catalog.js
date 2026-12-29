@@ -8,10 +8,10 @@ export function imageUrl(path) {
   return `${API_URL}${path}`;
 }
 
-export async function fetchHome() {
+async function getJson(path) {
   let response;
   try {
-    response = await fetch(`${API_URL}/api/catalog/home`, { headers: { 'x-client': 'mobile' } });
+    response = await fetch(`${API_URL}${path}`, { headers: { 'x-client': 'mobile' } });
   } catch (e) {
     throw new Error(`Cannot reach the server (${e.message})`);
   }
@@ -24,7 +24,24 @@ export async function fetchHome() {
   }
 
   if (!response.ok || !data?.success) {
-    throw new Error(data?.message || 'Could not load products');
+    throw new Error(data?.message || 'Could not load the data');
   }
-  return data; // { banners, categories, products }
+  return data;
+}
+
+// { banners, categories, products } for the Home screen
+export const fetchHome = () => getJson('/api/catalog/home');
+
+
+
+// every active category, for the Categories screen
+export async function fetchCategories() {
+  const data = await getJson('/api/catalog/categories');
+  return data.categories || [];
+}
+
+// products of one category, for the category screen
+export async function fetchProducts(categoryId) {
+  const data = await getJson(`/api/catalog/products?category=${encodeURIComponent(categoryId)}`);
+  return data.products || [];
 }

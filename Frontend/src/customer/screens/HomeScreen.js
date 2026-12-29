@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
+  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -18,7 +18,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import BottomTabBar, { TABS } from '../components/BottomTabBar';
-import { fetchHome, imageUrl } from '../services/catalog';
+import Picture from '../components/Picture';
+import { fetchHome } from '../services/catalog';
+import CategoriesScreen from './CategoriesScreen';
+import CategoryProductsScreen from './CategoryProductsScreen';
+import ProductDetailScreen from './ProductDetailScreen';
 
 const GREEN = '#1F8F3A';
 const LOGO = require('../../All_img/logo_1.png');
@@ -28,37 +32,7 @@ const SIDE = 16;
 // ===========================================================================
 // HOME TAB: header, search, banners, categories, popular products
 // ===========================================================================
-// Shows the picture uploaded by the admin.
-// If there is no picture, or it fails to load, it shows the emoji instead.
-let shownImageAlert = false;
-
-function Picture({ path, emoji, imageStyle, emojiStyle }) {
-  const [failed, setFailed] = useState(false);
-  const uri = imageUrl(path);
-
-  if (uri && !failed) {
-    return (
-      <Image
-        source={{ uri }}
-        style={imageStyle}
-        resizeMode="cover"
-        onError={e => {
-          const reason = e.nativeEvent?.error || 'unknown';
-          console.log('IMAGE FAILED:', uri, reason);
-          setFailed(true);
-          // TEMPORARY: shows why the picture failed (remove after fixing)
-          if (!shownImageAlert) {
-            shownImageAlert = true;
-            Alert.alert('Picture failed to load', `${uri}\n\n${reason}`);
-          }
-        }}
-      />
-    );
-  }
-  return <Text style={emojiStyle}>{emoji || '🛒'}</Text>;
-}
-
-function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
+function HomeContent({ cartCount = 0, onCartPress, onAddToCart, onViewAllCategories, onSelectCategory, onOpenProduct }) {
   const { width } = useWindowDimensions();
   const bannerWidth = width - SIDE * 2;
   const categoryWidth = (width - SIDE * 2 - 12 * 2) / 3;
@@ -224,14 +198,14 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
         {/* Shop by Category */}
         <View style={homeStyles.sectionHeader}>
           <Text style={homeStyles.sectionTitle}>Shop by Category</Text>
-          <Pressable>
+          <Pressable hitSlop={8} onPress={onViewAllCategories}>
             <Text style={homeStyles.viewAll}>View all →</Text>
           </Pressable>
         </View>
 
         <View style={homeStyles.categoryGrid}>
-          {categories.map(item => (
-            <Pressable key={item.id} style={{ width: categoryWidth }}>
+          {categories.slice(0, 6).map(item => (
+            <Pressable key={item.id} style={{ width: categoryWidth }} onPress={() => onSelectCategory(item)}>
               <View style={[homeStyles.categoryCard, { backgroundColor: item.bg, height: categoryWidth }]}>
                 <Picture
                   path={item.image}
@@ -261,7 +235,7 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
           style={homeStyles.productList}
           contentContainerStyle={homeStyles.productListContent}
           renderItem={({ item }) => (
-            <View style={homeStyles.productCard}>
+            <Pressable style={homeStyles.productCard} onPress={() => onOpenProduct(item)}>
               {item.off > 0 ? (
                 <View style={homeStyles.offBadge}>
                   <Text style={homeStyles.offBadgeText}>{item.off}% OFF</Text>
@@ -286,7 +260,7 @@ function HomeContent({ cartCount = 0, onCartPress, onAddToCart }) {
                   <Ionicons name="add" size={22} color="#FFFFFF" />
                 </Pressable>
               </View>
-            </View>
+            </Pressable>
           )}
         />
       </ScrollView>
@@ -356,17 +330,48 @@ export default function HomeScreen({ user, onLogout }) {
   const [tab, setTab] = useState('home');
   const [cart, setCart] = useState([]); // items: { id, name, emoji, price, qty }
 
+  // Screens opened on top of the tabs: a category's products, or one product's details.
+  // items: { type: 'category', category } or { type: 'product', product }
+  const [stack, setStack] = useState([]);
+  const top = stack[stack.length - 1];
+
+  const openCategory = category => setStack(s => [...s, { type: 'category', category }]);
+  const openProduct = product => setStack(s => [...s, { type: 'product', product }]);
+  const goBack = () => setStack(s => s.slice(0, -1));
+
+  // The phone's back button closes the top screen first
+  useEffect(() => {
+    if (stack.length === 0) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setStack(s => s.slice(0, -1));
+      return true;
+    });
+    return () => subscription.remove();
+  }, [stack.length]);
+
+  // Tapping a footer icon closes any open category/product screen and opens that tab
+  function changeTab(key) {
+    setStack([]);
+    setTab(key);
+  }
+
+  function buyNow(product, qty) {
+    addToCart(product, qty);
+    setStack([]);
+    setTab('cart');
+  }
+
   const cartCount = cart.reduce((n, item) => n + item.qty, 0);
 
-  function addToCart(product) {
+  function addToCart(product, qty = 1) {
     setCart(items => {
       const existing = items.find(item => item.id === product.id);
       if (existing) {
-        return items.map(item => (item.id === product.id ? { ...item, qty: item.qty + 1 } : item));
+        return items.map(item => (item.id === product.id ? { ...item, qty: item.qty + qty } : item));
       }
       return [
         ...items,
-        { id: product.id, name: product.name, emoji: product.emoji, image: product.image, price: product.price, qty: 1 },
+        { id: product.id, name: product.name, emoji: product.emoji, image: product.image, price: product.price, qty },
       ];
     });
   }
@@ -387,8 +392,13 @@ export default function HomeScreen({ user, onLogout }) {
         cartCount={cartCount}
         onCartPress={() => setTab('cart')}
         onAddToCart={addToCart}
+        onViewAllCategories={() => setTab('categories')}
+        onSelectCategory={openCategory}
+        onOpenProduct={openProduct}
       />
     );
+  } else if (tab === 'categories') {
+    content = <CategoriesScreen onSelect={openCategory} />;
   } else if (tab === 'cart') {
     content = <CartView cart={cart} onChangeQty={changeQty} />;
   } else if (tab === 'profile') {
@@ -409,8 +419,33 @@ export default function HomeScreen({ user, onLogout }) {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.body}>{content}</View>
-      <BottomTabBar active={tab} onChange={setTab} cartCount={cartCount} />
+      <View style={styles.body}>
+        {content}
+
+      {top ? (
+        <View style={StyleSheet.absoluteFill}>
+          {top.type === 'category' ? (
+            <CategoryProductsScreen
+              key={top.category.id}
+              category={top.category}
+              onBack={goBack}
+              onOpenProduct={openProduct}
+              onAddToCart={addToCart}
+            />
+          ) : (
+            <ProductDetailScreen
+              key={top.product.id}
+              product={top.product}
+              onBack={goBack}
+              onAddToCart={addToCart}
+              onBuyNow={buyNow}
+            />
+          )}
+        </View>
+      ) : null}
+      </View>
+      <BottomTabBar active={tab} onChange={changeTab} cartCount={cartCount} />
+
     </View>
   );
 }

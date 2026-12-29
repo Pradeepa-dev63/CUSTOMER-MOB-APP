@@ -6,12 +6,14 @@ import SignUpScreen from './screens/SignUpScreen';
 import SignInScreen from './screens/SignInScreen';
 import SuccessScreen from './screens/SuccessScreen';
 import HomeScreen from './screens/HomeScreen';
-import { setToken } from './services/api';
+import { getToken, setToken } from './services/api';
 import {
   clearSession,
+  getInitialScreen,
   hasAccount,
+  loadSession,
   markHasAccount,
-  shouldShowLanding,
+  saveSession,
   touchLastOpen,
 } from './services/session';
 
@@ -19,46 +21,54 @@ export default function CustomerApp() {
   const [screen, setScreen] = useState('loading');
   const [user, setUser] = useState(null);
   const [accountExists, setAccountExists] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
 
   async function logout() {
+    await clearSession();
     setToken(null);
     setUser(null);
+    setLoggedIn(false);
     setScreen('signin');
   }
 
-  // After SIGN UP or SIGN IN the phone remembers that an account exists
-  async function handleSignedUp(newUser) {
-    setUser(newUser || null);
+  // Remember the login so a reload goes straight back to Home
+  async function rememberLogin(signedInUser) {
+    setUser(signedInUser || null);
+    setLoggedIn(true);
     await markHasAccount();
     setAccountExists(true);
+    await saveSession({ token: getToken(), user: signedInUser || null });
+  }
+
+  async function handleSignedUp(newUser) {
+    await rememberLogin(newUser);
     setScreen('success-signup');
   }
 
   async function handleSignedIn(signedInUser) {
-    setUser(signedInUser || null);
-    await markHasAccount();
-    setAccountExists(true);
+    await rememberLogin(signedInUser);
     setScreen('success-signin');
   }
 
-  // On every start or reload (the app is never signed in automatically):
+  // On every start or reload:
   //   not used for 24 hours (or first time) -> landing screen
-  //   used within 24 hours                  -> Sign In (or Sign Up if no account yet)
+  //   logged in                             -> Home
+  //   not logged in                         -> Sign In (Sign Up if no account yet)
   useEffect(() => {
     (async () => {
-      await clearSession(); // wipe any login saved by older versions
-      setToken(null);
-
       const account = await hasAccount();
       setAccountExists(account);
 
-      if (await shouldShowLanding()) {
-        setScreen('landing');
-      } else {
-        setScreen(account ? 'signin' : 'signup');
+      const session = await loadSession();
+      if (session?.token) {
+        setToken(session.token);
+        setUser(session.user || null);
+        setLoggedIn(true);
       }
 
-      await touchLastOpen();
+      let first = await getInitialScreen();
+      if (first === 'signin' && !account) first = 'signup';
+      setScreen(first);
     })();
   }, []);
 
@@ -69,7 +79,7 @@ export default function CustomerApp() {
     }, 60 * 1000);
 
     const subscription = AppState.addEventListener('change', () => {
-      touchLastOpen(); // when the app goes to the background and when it comes back
+      touchLastOpen();
     });
 
     return () => {
@@ -86,9 +96,13 @@ export default function CustomerApp() {
     );
   }
 
-  // After the landing screen: new phone -> onboarding and sign up, returning user -> sign in
+  // After the landing screen: logged in -> Home, new phone -> onboarding, returning user -> sign in
   if (screen === 'landing') {
-    return <LandScreen onFinish={() => setScreen(accountExists ? 'signin' : 'onboarding')} />;
+    return (
+      <LandScreen
+        onFinish={() => setScreen(loggedIn ? 'home' : accountExists ? 'signin' : 'onboarding')}
+      />
+    );
   }
 
   if (screen === 'onboarding') {
@@ -111,6 +125,5 @@ export default function CustomerApp() {
     return <SuccessScreen variant="signin" onContinue={() => setScreen('home')} />;
   }
 
-  // Home: the main app with bottom tabs
   return <HomeScreen user={user} onLogout={logout} />;
 }
