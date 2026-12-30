@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import AnimatedHeart from '../components/AnimatedHeart';
 import Picture from '../components/Picture';
 
 const GREEN = '#1F8F3A';
@@ -29,14 +30,13 @@ const SERVICES = [
 ];
 
 // Details of one product: pictures, price, quantity, Add to Cart and Buy Now.
-export default function ProductDetailScreen({ product, onBack, onAddToCart, onBuyNow }) {
+export default function ProductDetailScreen({ product, onBack, onAddToCart, onBuyNow, liked = false, onToggleLike }) {
   const { width } = useWindowDimensions();
   const galleryWidth = width - SIDE * 2;
 
   const images = product.images?.length ? product.images : [product.image || ''];
   const [index, setIndex] = useState(0);
   const [qty, setQty] = useState(1);
-  const [liked, setLiked] = useState(false);
   const [added, setAdded] = useState(false);
   const listRef = useRef(null);
   const timer = useRef(null);
@@ -71,8 +71,8 @@ export default function ProductDetailScreen({ product, onBack, onAddToCart, onBu
         </Pressable>
         <Text style={styles.headerTitle}>Product Details</Text>
         <View style={styles.headerIcons}>
-          <Pressable hitSlop={10} onPress={() => setLiked(v => !v)}>
-            <Ionicons name={liked ? 'heart' : 'heart-outline'} size={26} color="#FFFFFF" />
+          <Pressable hitSlop={10} onPress={onToggleLike}>
+            <AnimatedHeart active={liked} size={26} color="#FFFFFF" activeColor="#FF6B6B" />
           </Pressable>
           <Pressable hitSlop={10} onPress={share} style={{ marginLeft: 16 }}>
             <Ionicons name="share-social-outline" size={24} color="#FFFFFF" />
